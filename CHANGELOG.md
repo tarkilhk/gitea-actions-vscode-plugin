@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### ✨ Added
+
+- `giteaActions.discovery.remoteHosts` lists extra git remote hosts that belong to the configured Gitea instance. Workspace discovery now finds repositories cloned from a separate SSH host (e.g. `git.example.com:2222`) while the API is used through `giteaActions.baseUrl`.
+- When a workspace remote is ignored because its host does not match `giteaActions.baseUrl`, the output log says so once and points to `giteaActions.discovery.remoteHosts`.
+
+### 🐛 Fixed
+
+- Git remote hosts are matched against `giteaActions.baseUrl` case-insensitively.
+
 ## [2.9.0] - 2026-10-22
 
 ### ✨ Added

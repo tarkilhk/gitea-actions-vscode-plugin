@@ -69,6 +69,13 @@ That's it! Your repositories will appear automatically.
 
 Workspace discovery supports both HTTP and SSH clone URLs: the extension matches your git remote host to the configured Gitea base URL, so repositories cloned via SSH (e.g. `ssh://git@localhost:22/owner/repo.git`) are recognized when the base URL is the same host (e.g. `http://localhost:3000`).
 
+If your git remotes use a different hostname than the web UI (for example SSH on `git.example.com:2222` while the web UI and API live at `https://gitea.example.com`), add that hostname (without port) to `giteaActions.discovery.remoteHosts`:
+
+```json
+"giteaActions.baseUrl": "https://gitea.example.com",
+"giteaActions.discovery.remoteHosts": ["git.example.com"]
+```
+
 ## Tree Views
 
 ### Workflow Runs
@@ -103,6 +110,7 @@ Manage your extension configuration:
 |---------|---------|-------------|
 | `giteaActions.baseUrl` | — | Base URL of your Gitea instance |
 | `giteaActions.discovery.mode` | `workspace` | How to discover repos (see below) |
+| `giteaActions.discovery.remoteHosts` | `[]` | Extra git remote hostnames that belong to this Gitea instance (e.g. a separate SSH host); ports are ignored |
 | `giteaActions.refresh.idleIntervalSeconds` | `15` | Polling interval when idle |
 | `giteaActions.refresh.runningIntervalSeconds` | `15` | Polling interval when runs are active |
 | `giteaActions.refresh.jobsIntervalSeconds` | `5` | Polling interval for active run job/step refresh |

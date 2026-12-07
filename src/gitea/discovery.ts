@@ -3,15 +3,24 @@ import { promisify } from 'util';
 import * as vscode from 'vscode';
 import { RepoRef } from './models';
 import { getHostFromBaseUrl } from '../config/settings';
-import { logDebug, logWarn } from '../util/logging';
+import { logDebug, logInfo, logWarn } from '../util/logging';
 
 const execFileAsync = promisify(execFile);
 
-export async function discoverWorkspaceRepos(baseUrl: string, workspaceFolders: readonly vscode.WorkspaceFolder[]): Promise<RepoRef[]> {
+// Remote hosts already reported as not matching, so the hint is logged once per host
+// instead of on every refresh.
+const reportedUnmatchedHosts = new Set<string>();
+
+export async function discoverWorkspaceRepos(
+  baseUrl: string,
+  workspaceFolders: readonly vscode.WorkspaceFolder[],
+  remoteHosts: readonly unknown[] = []
+): Promise<RepoRef[]> {
   const host = getHostFromBaseUrl(baseUrl);
   if (!host || !workspaceFolders.length) {
     return [];
   }
+  const matchHosts = [host, ...normalizeRemoteHosts(remoteHosts)];
   const repos: RepoRef[] = [];
   for (const folder of workspaceFolders) {
     try {
@@ -22,7 +31,11 @@ export async function discoverWorkspaceRepos(baseUrl: string, workspaceFolders: 
       const remotes = await getGitRemotes(folder.uri.fsPath);
       for (const remote of remotes) {
         const parsed = parseRemote(remote);
-        if (!parsed || !hostsMatch(parsed.host, host)) {
+        if (!parsed) {
+          continue;
+        }
+        if (!matchHosts.some((target) => hostsMatch(parsed.host, target))) {
+          reportUnmatchedHost(parsed.host, host);
           continue;
         }
         const existing = repos.find((r) => r.owner === parsed.owner && r.name === parsed.name);
@@ -40,6 +53,18 @@ export async function discoverWorkspaceRepos(baseUrl: string, workspaceFolders: 
     }
   }
   return repos;
+}
+
+function reportUnmatchedHost(remoteHost: string, baseHost: string): void {
+  const key = remoteHost.toLowerCase();
+  if (reportedUnmatchedHosts.has(key)) {
+    return;
+  }
+  reportedUnmatchedHosts.add(key);
+  logInfo(
+    `Ignoring git remote host ${remoteHost}: it does not match the baseUrl host ${baseHost}. ` +
+      `If it belongs to the same Gitea instance, add it to giteaActions.discovery.remoteHosts.`
+  );
 }
 
 async function isInsideGitRepo(path: string): Promise<boolean> {
@@ -107,17 +132,31 @@ export function parseRemote(remoteLine: string): { host: string; owner: string; 
 
 // Exported for testing
 export function hostsMatch(candidate: string, target: string): boolean {
-  if (!candidate || !target) {
-    return false;
+  const candidateHostname = getHostname(candidate);
+  return candidateHostname !== undefined && candidateHostname === getHostname(target);
+}
+
+function getHostname(authority: string): string | undefined {
+  try {
+    return new URL(`http://${authority}`).hostname;
+  } catch {
+    return undefined;
   }
-  // Normalize SSH-style "user@host" or "user@host:port" to host/host:port for comparison
-  const normalizedCandidate = candidate.includes('@')
-    ? candidate.replace(/^[^@]+@/, '')
-    : candidate;
-  if (normalizedCandidate === target) {
-    return true;
+}
+
+// Exported for testing
+// Accepts entries like "git.example.com", "git@git.example.com" or "ssh://git@git.example.com:2222"
+// and returns lowercase hostnames. Ports are dropped: hostsMatch ignores them anyway, because
+// SSH remotes rarely use the web UI's port.
+export function normalizeRemoteHosts(remoteHosts: readonly unknown[]): string[] {
+  if (!Array.isArray(remoteHosts)) {
+    return [];
   }
-  const candidateNoPort = normalizedCandidate.split(':')[0];
-  const targetNoPort = target.split(':')[0];
-  return candidateNoPort === targetNoPort;
+  return remoteHosts
+    .map((entry) => (typeof entry === 'string' ? entry.trim().toLowerCase() : ''))
+    .map((entry) => entry.replace(/^[a-z][a-z0-9+.-]*:\/\//, ''))
+    .map((entry) => entry.replace(/^[^@/]+@/, ''))
+    .map((entry) => entry.replace(/\/.*$/, ''))
+    .map((entry) => entry.replace(/:\d+$/, ''))
+    .filter(Boolean);
 }
