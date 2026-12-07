@@ -144,6 +144,11 @@ describe('hostsMatch', () => {
     expect(hostsMatch('192.168.1.1', '192.168.1.2')).toBe(false);
   });
 
+  it('compares complete IPv6 addresses while ignoring ports', () => {
+    expect(hostsMatch('[2001:db8::2]:2222', '[2001:db8::1]')).toBe(false);
+    expect(hostsMatch('git@[2001:0DB8::2]:2222', '[2001:db8::2]:3000')).toBe(true);
+  });
+
   it('matches SSH-style user@host to baseUrl host', () => {
     expect(hostsMatch('git@localhost:22', 'localhost:3000')).toBe(true);
     expect(hostsMatch('git@github.com', 'github.com')).toBe(true);
@@ -222,5 +227,18 @@ describe('discoverWorkspaceRepos', () => {
         htmlUrl: 'https://gitea.example.com/owner/repo'
       }
     ]);
+  });
+
+  it('discovers an IPv6 remote only when its address is listed', async () => {
+    execFileSync('git', ['remote', 'add', 'ipv6', 'ssh://git@[2001:db8::2]:2222/owner/ipv6.git'], { cwd: dir });
+    try {
+      const baseUrl = 'https://gitea.example.com';
+      expect(await discoverWorkspaceRepos(baseUrl, folders(), ['[2001:db8::1]'])).toEqual([]);
+      expect(await discoverWorkspaceRepos(baseUrl, folders(), ['[2001:db8::2]'])).toEqual([
+        { host: 'gitea.example.com', owner: 'owner', name: 'ipv6', htmlUrl: `${baseUrl}/owner/ipv6` }
+      ]);
+    } finally {
+      execFileSync('git', ['remote', 'remove', 'ipv6'], { cwd: dir });
+    }
   });
 });

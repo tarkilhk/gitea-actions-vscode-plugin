@@ -132,21 +132,16 @@ export function parseRemote(remoteLine: string): { host: string; owner: string; 
 
 // Exported for testing
 export function hostsMatch(candidate: string, target: string): boolean {
-  if (!candidate || !target) {
-    return false;
+  const candidateHostname = getHostname(candidate);
+  return candidateHostname !== undefined && candidateHostname === getHostname(target);
+}
+
+function getHostname(authority: string): string | undefined {
+  try {
+    return new URL(`http://${authority}`).hostname;
+  } catch {
+    return undefined;
   }
-  // Normalize SSH-style "user@host" or "user@host:port" to host/host:port for comparison.
-  // Hostnames are case-insensitive; URL.host is already lowercase, remotes may not be.
-  const normalizedCandidate = (candidate.includes('@')
-    ? candidate.replace(/^[^@]+@/, '')
-    : candidate).toLowerCase();
-  const normalizedTarget = target.toLowerCase();
-  if (normalizedCandidate === normalizedTarget) {
-    return true;
-  }
-  const candidateNoPort = normalizedCandidate.split(':')[0];
-  const targetNoPort = normalizedTarget.split(':')[0];
-  return candidateNoPort === targetNoPort;
 }
 
 // Exported for testing
