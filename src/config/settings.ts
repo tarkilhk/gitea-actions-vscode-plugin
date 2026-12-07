@@ -6,6 +6,7 @@ export interface ExtensionSettings {
   baseUrl: string;
   insecureSkipVerify: boolean;
   discoveryMode: DiscoveryMode;
+  discoveryRemoteHosts: string[];
   runningIntervalSeconds: number;
   idleIntervalSeconds: number;
   jobsIntervalSeconds: number;
@@ -22,6 +23,7 @@ export function getSettings(): ExtensionSettings {
     baseUrl: cfg.get<string>('baseUrl', '').trim(),
     insecureSkipVerify: cfg.get<boolean>('tls.insecureSkipVerify', false),
     discoveryMode: cfg.get<DiscoveryMode>('discovery.mode', 'workspace'),
+    discoveryRemoteHosts: toStringArray(cfg.get<unknown>('discovery.remoteHosts', [])),
     runningIntervalSeconds: cfg.get<number>('refresh.runningIntervalSeconds', 15),
     idleIntervalSeconds: cfg.get<number>('refresh.idleIntervalSeconds', 15),
     jobsIntervalSeconds: cfg.get<number>('refresh.jobsIntervalSeconds', 5),
@@ -31,6 +33,12 @@ export function getSettings(): ExtensionSettings {
     maxJobsPerRun: cfg.get<number>('maxJobsPerRun', 50),
     verboseLogging: cfg.get<boolean>('logging.verbose', false)
   };
+}
+
+// VS Code does not enforce the schema type when reading settings, so a hand-edited
+// settings.json can hold a string or null here.
+function toStringArray(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === 'string') : [];
 }
 
 export function getHostFromBaseUrl(baseUrl: string): string | undefined {

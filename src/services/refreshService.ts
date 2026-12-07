@@ -351,7 +351,7 @@ async function resolveRepos(
   const folders = vscode.workspace.workspaceFolders ?? [];
 
   if (settings.discoveryMode === 'workspace') {
-    return discoverWorkspaceRepos(settings.baseUrl, folders);
+    return discoverWorkspaceRepos(settings.baseUrl, folders, settings.discoveryRemoteHosts);
   } else if (settings.discoveryMode === 'allAccessible') {
     try {
       const repos = await api.listAccessibleRepos();
@@ -363,7 +363,7 @@ async function resolveRepos(
       }));
     } catch (err) {
       logWarn(`Failed to list accessible repositories: ${String(err)}`);
-      return discoverWorkspaceRepos(settings.baseUrl, folders);
+      return discoverWorkspaceRepos(settings.baseUrl, folders, settings.discoveryRemoteHosts);
     }
   }
 

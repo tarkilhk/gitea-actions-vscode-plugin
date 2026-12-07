@@ -1,5 +1,17 @@
-import { describe, it, expect } from 'vitest';
-import { parseRemote, hostsMatch } from './discovery';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
+import { execFileSync } from 'child_process';
+import { mkdtempSync, rmSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import type * as vscode from 'vscode';
+import { parseRemote, hostsMatch, normalizeRemoteHosts, discoverWorkspaceRepos } from './discovery';
+import { logInfo } from '../util/logging';
+
+vi.mock('../util/logging', () => ({
+  logDebug: vi.fn(),
+  logInfo: vi.fn(),
+  logWarn: vi.fn()
+}));
 
 describe('parseRemote', () => {
   describe('HTTPS URLs', () => {
@@ -114,6 +126,10 @@ describe('hostsMatch', () => {
     expect(hostsMatch('github.com', '')).toBe(false);
   });
 
+  it('compares hosts case-insensitively', () => {
+    expect(hostsMatch('Gitea.Example.com:2222', 'gitea.example.com')).toBe(true);
+  });
+
   it('returns false for both empty', () => {
     expect(hostsMatch('', '')).toBe(false);
   });
@@ -132,5 +148,79 @@ describe('hostsMatch', () => {
     expect(hostsMatch('git@localhost:22', 'localhost:3000')).toBe(true);
     expect(hostsMatch('git@github.com', 'github.com')).toBe(true);
     expect(hostsMatch('git@gitea.example.com:2222', 'gitea.example.com:3000')).toBe(true);
+  });
+});
+
+describe('normalizeRemoteHosts', () => {
+  it('keeps bare hosts and drops ports', () => {
+    expect(normalizeRemoteHosts(['git.example.com', 'git.example.com:2222'])).toEqual([
+      'git.example.com',
+      'git.example.com'
+    ]);
+  });
+
+  it('strips scheme, user and path', () => {
+    expect(normalizeRemoteHosts(['ssh://git@git.example.com:2222', 'git@git.example.com', 'https://git.example.com/owner'])).toEqual([
+      'git.example.com',
+      'git.example.com',
+      'git.example.com'
+    ]);
+  });
+
+  it('lowercases entries', () => {
+    expect(normalizeRemoteHosts(['Git.Example.COM'])).toEqual(['git.example.com']);
+  });
+
+  it('drops empty and non-string entries', () => {
+    expect(normalizeRemoteHosts(['', '   ', 42, null])).toEqual([]);
+  });
+
+  it('returns an empty list for a non-array value', () => {
+    expect(normalizeRemoteHosts('git.example.com' as unknown as string[])).toEqual([]);
+    expect(normalizeRemoteHosts(null as unknown as string[])).toEqual([]);
+  });
+});
+
+describe('discoverWorkspaceRepos', () => {
+  let dir: string;
+
+  beforeAll(() => {
+    dir = mkdtempSync(join(tmpdir(), 'gitea-discovery-'));
+    execFileSync('git', ['init', '-q'], { cwd: dir });
+    execFileSync('git', ['remote', 'add', 'origin', 'ssh://git@git.example.com:2222/owner/repo.git'], { cwd: dir });
+  });
+
+  afterAll(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const folders = () => [{ uri: { fsPath: dir }, name: 'repo', index: 0 }] as unknown as vscode.WorkspaceFolder[];
+
+  beforeEach(() => {
+    vi.mocked(logInfo).mockClear();
+  });
+
+  it('ignores remotes on a different host by default and logs a hint once', async () => {
+    expect(await discoverWorkspaceRepos('https://gitea.example.com', folders())).toEqual([]);
+    expect(await discoverWorkspaceRepos('https://gitea.example.com', folders())).toEqual([]);
+    expect(logInfo).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(logInfo).mock.calls[0][0]).toContain('giteaActions.discovery.remoteHosts');
+  });
+
+  it('matches remoteHosts case-insensitively', async () => {
+    const repos = await discoverWorkspaceRepos('https://gitea.example.com', folders(), ['Git.Example.com']);
+    expect(repos.map((r) => `${r.owner}/${r.name}`)).toEqual(['owner/repo']);
+  });
+
+  it('matches remotes on a host listed in remoteHosts and uses the baseUrl for links', async () => {
+    const repos = await discoverWorkspaceRepos('https://gitea.example.com/', folders(), ['git.example.com']);
+    expect(repos).toEqual([
+      {
+        host: 'gitea.example.com',
+        owner: 'owner',
+        name: 'repo',
+        htmlUrl: 'https://gitea.example.com/owner/repo'
+      }
+    ]);
   });
 });
